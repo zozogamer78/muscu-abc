@@ -67,6 +67,8 @@ export function lastDone(sessions, p) {
 // "20 kg × 10, 10, 8 puis 25 kg × 6"
 export function setsText(sets, unit = 'kg') {
   if (unit !== 'kg') return sets.map(s => s.reps).join(', ') + (unit === 's' ? ' s' : ' reps');
+  // montée à répétitions égales : "45, 52, 59 kg × 10"
+  if (new Set(sets.map(s => s.kg)).size > 1 && sets.every(s => s.reps === sets[0].reps)) return `${sets.map(s => fmt(s.kg)).join(', ')} kg × ${sets[0].reps}`;
   const g = [];
   for (const s of sets) g.at(-1)?.kg === s.kg ? g.at(-1).r.push(s.reps) : g.push({ kg: s.kg, r: [s.reps] });
   return g.map(x => `${x.kg ? fmt(x.kg) + ' kg' : 'Sans charge'} × ${x.r.join(', ')}`).join(' puis ');
@@ -83,6 +85,18 @@ export function readBackup(text) {
     (s.est === undefined || typeof s.est === 'boolean') && s.ex.every(e => /^[\w-]+$/.test(e.k) && (LIB[e.k] || typeof e.n === 'string') &&
       (e.for === undefined || LIB[e.for]) && Array.isArray(e.sets) && e.sets.every(x => num(x.kg) && num(x.reps))));
   return ok ? d.sessions : null;
+}
+// Historique chiffré : AES-GCM, clé tirée du code (PBKDF2)
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+export async function keyFrom(code, salt, use) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, k, { name: 'AES-GCM', length: 256 }, false, [use]);
+}
+export async function decrypt(box, code) {
+  try {
+    const key = await keyFrom(code, b64(box.salt), 'decrypt');
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(box.iv) }, key, b64(box.data)));
+  } catch { return null; }
 }
 export function merge(mine, theirs) {
   const m = new Map(theirs.map(s => [s.id, s]));

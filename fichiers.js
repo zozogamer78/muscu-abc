@@ -7,6 +7,7 @@ const FICHIERS = [
   'logic.js',
   'data.js',
   'guide.js',
+  'historique.json',
   'manifest.webmanifest',
   'img/abducteurs-0.webp',
   'img/abducteurs-1.webp',

@@ -54,6 +54,7 @@ test('nombres', () => {
 });
 test('texte des séries', () => {
   assert.equal(L.setsText([{ kg: 20, reps: 10 }, { kg: 20, reps: 10 }, { kg: 22.5, reps: 8 }]), '20 kg × 10, 10 puis 22,5 kg × 8');
+  assert.equal(L.setsText([{ kg: 45, reps: 10 }, { kg: 52, reps: 10 }]), '45, 52 kg × 10');
   assert.equal(L.setsText([{ kg: 0, reps: 45 }], 's'), '45 s');
 });
 test('sauvegarde : aller-retour, fusion, refus des mauvais fichiers', () => {
