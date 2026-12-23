@@ -38,6 +38,16 @@ test('séance suivante', () => {
   assert.equal(L.nextSession([S('z', '2026-12-22', 'C-pull', 'x', [1, 1]), S('y', '2026-12-23', 'abdos', 'x', [0, 1])]), 'C-legs');
   assert.equal(L.nextSession([S('z', '2026-12-22', 'C-lower', 'x', [1, 1])]), 'A-push');
 });
+test('charge proposée : suit la montée de la dernière fois', () => {
+  const l = { sets: [{ kg: 130 }, { kg: 140 }, { kg: 145 }] };
+  assert.equal(L.hintKg(l, null, 0), 130);
+  assert.equal(L.hintKg(l, 130, 1), 140);
+  assert.equal(L.hintKg(l, 140, 2), 145);
+  assert.equal(L.hintKg(l, 135, 1), 135);
+  assert.equal(L.hintKg(l, 145, 3), 145);
+  assert.equal(L.hintKg(null, 20, 1), 20);
+  assert.equal(L.hintKg(null, null, 0), null);
+});
 test('nombres', () => {
   assert.equal(L.parseNum('22,5'), 22.5); assert.equal(L.parseNum(' 0 '), 0);
   for (const v of ['', 'abc', '-5', '1000', null]) assert.equal(L.parseNum(v), null);

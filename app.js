@@ -30,7 +30,11 @@ const NAME = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'Upper', lower: 
 const title = p => p === 'abdos' ? NAME.abdos : `${NAME[PROG[p].d]} ${PROG[p].w}`;
 const EX = {};   // nom et unité de chaque exercice
 for (const p of Object.values(PROG)) for (const e of p.ex) EX[e.k] ??= { n: e.n, unit: e.unit || 'kg' };
-const kgLabel = k => /haltères/i.test(LIB[k].m) ? 'kg par haltère' : 'kg';
+// Exercices ajoutés à la main (absents du PDF) : leur nom est gardé dans les séances
+const info = k => LIB[k] ? { ...LIB[k], ...EX[k], pics: true } : { n: customs()[k] || k, unit: 'kg', m: 'Exercice ajouté par toi', mus: '', p: [], s: [], ex: '', br: '' };
+const customs = () => Object.fromEntries([...sessions, ...Object.values(drafts), ...(cur ? [cur] : [])].flatMap(s => s.ex).filter(e => e.n).map(e => [e.k, e.n]));
+const when = (s, o) => (s.est ? '≈ ' : '') + dateTxt(s.date, o);
+const kgLabel = k => /haltères/i.test(info(k).m) ? 'kg par haltère' : 'kg';
 
 function bodySvg(p, s = [], view = 'auto', onOrange = false) {
   const n = v => SHAPES.filter(x => x[1] === v && p.includes(x[0])).length;
@@ -52,7 +56,7 @@ function home() {
   week ??= PROG[next].w;
   const row = p => {
     const l = L.lastDone(sessions, p);
-    const r = drafts[p] ? 'En cours' : l ? dateTxt(l.date) : '';
+    const r = drafts[p] ? 'En cours' : l ? when(l) : '';
     return `<li><a href="#s-${p}" class="${p === next ? 'next' : ''}"><div><b>${NAME[PROG[p].d]}</b><div class="soft">${PROG[p].day}, ${groupe(p).toLowerCase()}</div></div><span class="r ${drafts[p] ? '' : 'soft'}">${r}</span></a></li>`;
   };
   const doing = Object.values(drafts).map(d => `<a class="alert o" href="#s-${d.p}">Reprendre ${title(d.p)}<span>Commencée le ${dateTxt(d.date)}, pas encore terminée</span></a>`).join('');
@@ -69,33 +73,40 @@ function home() {
 
 // ---------- Séance ----------
 const blank = p => ({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), p, date: today(), t: Date.now(),
-  ex: PROG[p].ex.map(e => ({ k: e.k, note: '', sets: Array.from({ length: e.s }, () => ({ kg: '', reps: '', ok: false })) })) });
+  ex: PROG[p].ex.map(e => ({ k: e.k, slot: e.k, note: '', sets: Array.from({ length: e.s }, () => ({ kg: '', reps: '', ok: false })) })) });
 function toEdit(s) {   // séance enregistrée -> formulaire
   const b = blank(s.p);
   b.ex.forEach(e => {
-    const o = s.ex.find(x => x.k === e.k);
+    const o = s.ex.find(x => (x.for || x.k) === e.slot);
     if (!o) return;
+    e.k = o.k; if (o.n) e.n = o.n;
     e.note = o.note || '';
     e.sets = o.sets.map(x => ({ kg: fmt(x.kg), reps: String(x.reps), ok: true }));
   });
-  return { ...b, id: s.id, date: s.date, t: s.t, edit: true };
+  return { ...b, id: s.id, date: s.date, est: s.est, t: s.t, edit: true };
 }
 function keep() {
   if (cur.edit) return;
   if (!drafts[cur.p]) { cur.date = today(); cur.t = Date.now(); }
   drafts[cur.p] = cur; save('muscu.drafts', drafts);
 }
-const plan = i => PROG[cur.p].ex[i];
-const unit = i => plan(i).unit || 'kg';
+// Ligne du programme, avec l'exercice réellement fait s'il a été remplacé
+const plan = i => {
+  const x = cur.ex[i], e = PROG[cur.p].ex.find(e => e.k === x.slot);
+  return x.k === x.slot ? e : { ...e, k: x.k, n: x.n || info(x.k).n, old: e.n };
+};
+const unit = i => info(cur.ex[i].k).unit;
 const past = i => L.lastTime(sessions, plan(i).k, cur.id, cur.date);
-// Valeurs proposées en gris : la charge de la série d'avant, sinon celles de la dernière fois
+// Valeurs proposées en gris
 function hint(i, j) {
-  const l = past(i), before = cur.ex[i].sets.slice(0, j).reverse().find(s => L.parseNum(s.kg) !== null);
+  const l = past(i), before = j ? L.parseNum(cur.ex[i].sets[j - 1].kg) : null;
   const o = l && (l.sets[j] || l.sets.at(-1));
-  return { kg: before ? String(before.kg) : o ? fmt(o.kg) : '', reps: o ? String(o.reps) : '' };
+  const kg = before === null && j ? L.parseNum(hint(i, j - 1).kg) : L.hintKg(l, before, j);
+  const up = before === null && j ? L.hintKg(l, kg, j) : kg;
+  return { kg: up === null ? '' : fmt(up), reps: o ? String(o.reps) : '' };
 }
 function exCard(i) {
-  const e = plan(i), x = cur.ex[i], u = unit(i), lib = LIB[e.k], l = past(i), r = L.record(sessions, e.k, cur.id);
+  const e = plan(i), x = cur.ex[i], u = unit(i), lib = info(e.k), l = past(i), r = L.record(sessions, e.k, cur.id);
   const kg = u === 'kg';
   const rec = r && (kg && r.kg ? `${fmt(r.kg)} kg × ${r.reps}` : `${r.reps} ${u === 's' ? 's' : 'reps'}`);
   const rows = x.sets.map((s, j) => {
@@ -103,14 +114,14 @@ function exCard(i) {
     return `<span class="n">${j + 1}</span>${kg ? f('kg', kgLabel(e.k)) : ''}${f('reps', u === 's' ? 'secondes' : 'répétitions')}<button class="tick" data-a="tick" data-i="${i}" data-j="${j}" aria-pressed="${s.ok}" aria-label="Valider la série ${j + 1}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5L19 7"/></svg></button>`;
   }).join('');
   return `<article class="ex" id="ex-${i}">
-    <div class="pics"><img src="img/${e.k}-0.webp" alt="Position de départ" width="480" height="320"><img src="img/${e.k}-1.webp" alt="Position finale" width="480" height="320"></div>
-    <h2>${esc(e.n)}</h2>
+    ${lib.pics ? `<div class="pics"><img src="img/${e.k}-0.webp" alt="Position de départ" width="480" height="320"><img src="img/${e.k}-1.webp" alt="Position finale" width="480" height="320"></div>` : ''}
+    <h2>${esc(e.n)}</h2>${e.old ? `<p class="soft">À la place de : ${esc(e.old)}</p>` : ''}
     <div class="goal"><span>${e.goal ? esc(e.goal) : `${e.s} séries de ${esc(e.r)}`}</span><span>Repos ${e.rest} s</span></div>
-    <dl class="past">${l ? `<dt>Dernière fois</dt><dd>${L.setsText(l.sets, u)} <small>${title(l.p)}, ${dateTxt(l.date)}</small></dd><dt>Record</dt><dd>${rec} <small>${dateTxt(r.date)}</small></dd>${l.note ? `<dt>Ta note</dt><dd>${esc(l.note)}</dd>` : ''}` : `<dt>${kg ? 'Première fois : note ta charge de départ.' : 'Première fois.'}</dt>`}</dl>
+    <dl class="past">${l ? `<dt>Dernière fois</dt><dd>${L.setsText(l.sets, u)} <small>${title(l.p)}, ${when(l)}</small></dd><dt>Record</dt><dd>${rec} <small>${when(r)}</small></dd>${l.note ? `<dt>Ta note</dt><dd>${esc(l.note)}</dd>` : ''}` : `<dt>${kg ? 'Première fois : note ta charge de départ.' : 'Première fois.'}</dt>`}</dl>
     ${kg && L.shouldIncrease(l, e.r) ? '<p class="tip">Toutes tes séries étaient au maximum : ajoute 1 à 2,5 kg.</p>' : ''}
-    <details><summary>Technique et muscles</summary><div>${bodySvg(lib.p, lib.s)}<p class="soft">${esc(lib.m)}<br>${esc(lib.mus.replaceAll(' · ', ', '))}</p><p>${esc(lib.ex)}</p><p class="br">${esc(lib.br)}</p></div></details>
+    ${lib.pics ? `<details><summary>Technique et muscles</summary><div>${bodySvg(lib.p, lib.s)}<p class="soft">${esc(lib.m)}<br>${esc(lib.mus.replaceAll(' · ', ', '))}</p><p>${esc(lib.ex)}</p><p class="br">${esc(lib.br)}</p></div></details>` : ''}
     <div class="sets ${kg ? '' : 'nokg'}"><span></span>${kg ? `<span class="h">${kgLabel(e.k)}</span>` : ''}<span class="h">${u === 's' ? 'secondes' : 'reps'}</span><span class="h">fait</span>${rows}</div>
-    <div class="acts"><button data-a="add" data-i="${i}">Ajouter une série</button>${x.sets.length > 1 ? `<button data-a="del" data-i="${i}">Enlever la dernière</button>` : ''}${x.note || x.open ? '' : `<button data-a="note" data-i="${i}">Écrire une note</button>`}</div>
+    <div class="acts"><button data-a="add" data-i="${i}">Ajouter une série</button>${x.sets.length > 1 ? `<button data-a="del" data-i="${i}">Enlever la dernière</button>` : ''}${x.note || x.open ? '' : `<button data-a="note" data-i="${i}">Écrire une note</button>`}${cur.p === 'abdos' ? '' : `<button data-a="swap" data-i="${i}">Remplacer l'exercice</button>`}</div>
     ${x.note || x.open ? `<textarea id="note-${i}" data-i="${i}" data-f="note" rows="1" maxlength="300" placeholder="Réglage du siège, sensation…" aria-label="Note">${esc(x.note)}</textarea>` : ''}
   </article>`;
 }
@@ -120,7 +131,7 @@ function session() {
   const intro = p === 'abdos'
     ? '<p>3 à 4 tours du circuit. Repos : 30 à 45 secondes entre les exercices, 1 à 2 minutes entre les tours.</p><p>Une ligne = un tour. Pour un 4e tour, ajoute une série.</p>'
     : `<p>${esc(inf.warm)}</p><p class="soft">${esc(inf.hydra)}</p>`;
-  app.innerHTML = `<header class="top small"><a class="back" href="${cur.edit ? '#suivi' : '#home'}">‹ Retour</a><div class="row"><div><h1>${title(p)}</h1><p>${cur.edit ? 'Séance du ' + dateTxt(cur.date) : groupe(p)}</p></div>${sessionBody(p)}</div></header>
+  app.innerHTML = `<header class="top small"><a class="back" href="${cur.edit ? '#suivi' : '#home'}">‹ Retour</a><div class="row"><div><h1>${title(p)}</h1><p>${cur.edit ? 'Séance du ' + when(cur) : groupe(p)}</p></div>${sessionBody(p)}</div></header>
   <details><summary>${p === 'abdos' ? 'Comment faire le circuit' : 'Échauffement, 5 à 10 min'}</summary><div>${intro}</div></details>
   ${cur.ex.map((_, i) => exCard(i)).join('')}
   <section class="sec"><button class="go" data-a="finish">${cur.edit ? 'Enregistrer les changements' : 'Terminer la séance'}</button>
@@ -146,7 +157,7 @@ function tick(i, j) {
   if (!cur.edit) startRest(plan(i).rest);
 }
 function result() {   // formulaire -> séance à enregistrer (séries validées seulement)
-  const ex = cur.ex.map(e => ({ k: e.k, ...(e.note.trim() && { note: e.note.trim() }), sets: e.sets.filter(s => s.ok).map(s => ({ kg: L.parseNum(s.kg) || 0, reps: L.parseNum(s.reps) })) })).filter(e => e.sets.length);
+  const ex = cur.ex.map(e => ({ k: e.k, ...(e.k !== e.slot && { for: e.slot }), ...(e.n && { n: e.n }), ...(e.note.trim() && { note: e.note.trim() }), sets: e.sets.filter(s => s.ok).map(s => ({ kg: L.parseNum(s.kg) || 0, reps: L.parseNum(s.reps) })) })).filter(e => e.sets.length);
   return { id: cur.id, p: cur.p, date: cur.date, t: cur.t, ex };
 }
 function finish() {
@@ -160,7 +171,7 @@ function finish() {
 function store() {
   const d = $('#when').value;
   if (!d || d > today()) return toast('Choisis une date valide, pas dans le futur.');
-  const s = { ...result(), date: d };
+  const s = { ...result(), date: d, ...(cur.est && d === cur.date && { est: true }) };
   const list = sessions.filter(x => x.id !== s.id).concat(s).sort(L.byDate);
   if (!save('muscu.sessions', list)) return;
   sessions = list;
@@ -168,6 +179,24 @@ function store() {
   week = null; edit = null; cur = null; stopRest(); dlg.close();
   navigator.storage?.persist?.();
   go('suivi'); toast('Séance enregistrée.');
+}
+// Remplacer un exercice (machine prise, autre variante) : les séries déjà notées suivent
+function swap(i) {
+  const x = cur.ex[i], own = customs(), names = { ...Object.fromEntries(Object.keys(EX).filter(k => EX[k].unit === 'kg').map(k => [k, EX[k].n])), ...own };
+  const ks = Object.keys(names).filter(k => k !== x.slot).sort((a, b) => names[a].localeCompare(names[b], 'fr'));
+  dlg.innerHTML = `<h2>Remplacer l'exercice</h2>
+    <label for="swap-k">Choisis dans la liste</label><select class="field" id="swap-k"><option value="${x.slot}">${esc(EX[x.slot].n)} (prévu)</option>${ks.map(k => `<option value="${esc(k)}" ${k === x.k ? 'selected' : ''}>${esc(names[k])}</option>`).join('')}</select>
+    <label for="swap-n">Ou écris le nom d'un autre exercice</label><input class="field" id="swap-n" maxlength="60" autocomplete="off">
+    <div class="btns"><button class="go" data-a="swap-yes" data-i="${i}">Remplacer</button><button data-a="close">Annuler</button></div>`;
+  dlg.showModal();
+}
+function swapYes(i) {
+  const x = cur.ex[i], n = $('#swap-n').value.trim(), names = customs();
+  const slug = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (n && !slug) return toast('Écris un nom avec des lettres.');
+  x.k = n ? 'perso-' + slug : $('#swap-k').value;
+  if (LIB[x.k]) delete x.n; else x.n = n || names[x.k];
+  dlg.close(); keep(); redraw(i);
 }
 function ask(t, txt, yes, act) {
   dlg.innerHTML = `<h2>${t}</h2><p class="soft">${txt}</p><div class="btns"><button class="danger" data-a="${act}">${yes}</button><button data-a="close">Annuler</button></div>`;
@@ -181,30 +210,30 @@ function suivi() {
   const rows = [...sessions].sort(L.byDate).reverse().map(s => {
     const m = dateTxt(s.date, { month: 'long' }), h = m !== month ? `<section class="sec"><h2>${m[0].toUpperCase() + m.slice(1)}</h2></section>` : '';
     month = m;
-    return `${h}<details><summary>${title(s.p)}, ${dateTxt(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}</summary><div>${s.ex.map(e => `<p><b>${esc(PROG[s.p].ex.find(x => x.k === e.k)?.n || EX[e.k]?.n || e.k)}</b><br>${L.setsText(e.sets, EX[e.k]?.unit)}${e.note ? `<br><span class="soft">${esc(e.note)}</span>` : ''}</p>`).join('')}<button data-a="go" data-h="h-${s.id}">Modifier ou supprimer</button></div></details>`;
+    return `${h}<details><summary>${title(s.p)}, ${when(s, { weekday: 'short', day: 'numeric', month: 'short' })}</summary><div>${s.ex.map(e => `<p><b>${esc(PROG[s.p].ex.find(x => x.k === e.k)?.n || info(e.k).n)}</b><br>${L.setsText(e.sets, info(e.k).unit)}${e.note ? `<br><span class="soft">${esc(e.note)}</span>` : ''}</p>`).join('')}<button data-a="go" data-h="h-${s.id}">Modifier ou supprimer</button></div></details>`;
   }).join('');
-  app.innerHTML = head(0) + (rows || `<section class="sec"><h2>Aucune séance enregistrée</h2><p class="soft">Ouvre une séance, valide tes séries, puis termine-la : elle apparaîtra ici. Pour une ancienne séance, fais pareil et change la date au moment d'enregistrer.</p></section>`) +
+  app.innerHTML = head(0) + (sessions.some(s => s.est) ? '<section class="sec"><p class="soft">Le signe ≈ veut dire que la date est estimée. Ouvre la séance pour la corriger.</p></section>' : '') + (rows || `<section class="sec"><h2>Aucune séance enregistrée</h2><p class="soft">Ouvre une séance, valide tes séries, puis termine-la : elle apparaîtra ici. Pour une ancienne séance, fais pareil et change la date au moment d'enregistrer.</p></section>`) +
   `<section class="sec"><h2>Sauvegarde</h2><p class="soft">Ton historique est uniquement dans ce téléphone. Enregistre une copie de temps en temps dans Fichiers ou Google Drive.${backup.date ? ` Dernière copie : ${dateTxt(backup.date)}.` : ''}</p>
   <div class="btns"><button data-a="export">Sauvegarder mon historique</button><button data-a="import">Importer une sauvegarde</button></div></section>`;
 }
-const recTxt = (k, r) => EX[k].unit === 'kg' && r.kg ? `${fmt(r.kg)} kg × ${r.reps}` : `${r.reps} ${EX[k].unit === 's' ? 's' : 'reps'}`;
+const recTxt = (k, r) => info(k).unit === 'kg' && r.kg ? `${fmt(r.kg)} kg × ${r.reps}` : `${r.reps} ${info(k).unit === 's' ? 's' : 'reps'}`;
 function recList() {
   const f = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const ks = Object.keys(EX).filter(k => f(EX[k].n).includes(f(filter))).map(k => [k, L.record(sessions, k)])
-    .sort((a, b) => !a[1] - !b[1] || EX[a[0]].n.localeCompare(EX[b[0]].n, 'fr'));
-  return ks.map(([k, r]) => `<li><a href="#x-${k}"><div><b>${esc(EX[k].n)}</b><div class="soft">${esc(LIB[k].m)}</div></div><span class="r ${r ? '' : 'soft'}">${r ? recTxt(k, r) : 'Pas encore fait'}</span></a></li>`).join('') || '<li class="soft">Aucun exercice à ce nom.</li>';
+  const ks = Object.keys({ ...EX, ...customs() }).filter(k => f(info(k).n).includes(f(filter))).map(k => [k, L.record(sessions, k)])
+    .sort((a, b) => !a[1] - !b[1] || info(a[0]).n.localeCompare(info(b[0]).n, 'fr'));
+  return ks.map(([k, r]) => `<li><a href="#x-${k}"><div><b>${esc(info(k).n)}</b><div class="soft">${esc(info(k).m)}</div></div><span class="r ${r ? '' : 'soft'}">${r ? recTxt(k, r) : 'Pas encore fait'}</span></a></li>`).join('') || '<li class="soft">Aucun exercice à ce nom.</li>';
 }
 function records() {
   app.innerHTML = head(1) + `<section class="sec"><input class="field" id="q" type="search" placeholder="Chercher un exercice" aria-label="Chercher un exercice" value="${esc(filter)}"><ul class="list" id="recs">${recList()}</ul></section>`;
 }
 function exercise(k) {
-  const occ = L.occurrences(sessions, k), r = L.record(sessions, k), u = EX[k].unit;
-  app.innerHTML = `<header class="top small"><a class="back" href="#records">‹ Records</a><h1>${esc(EX[k].n)}</h1></header>
-  ${r ? `<section class="sec"><h2>Record</h2><p class="big">${recTxt(k, r)}</p><p class="soft">${title(r.p)}, ${dateTxt(r.date)}</p></section>
+  const occ = L.occurrences(sessions, k), r = L.record(sessions, k), u = info(k).unit;
+  app.innerHTML = `<header class="top small"><a class="back" href="#records">‹ Records</a><h1>${esc(info(k).n)}</h1></header>
+  ${r ? `<section class="sec"><h2>Record</h2><p class="big">${recTxt(k, r)}</p><p class="soft">${title(r.p)}, ${when(r)}</p></section>
   ${occ.length > 1 ? `<section class="sec"><h2>${u === 'kg' ? 'Charge la plus lourde par séance' : 'Meilleure série par séance'}</h2><svg class="chart" id="chart" role="img" aria-label="Courbe de progression, valeurs dans la liste dessous"></svg></section>` : ''}
-  <section class="sec"><h2>Toutes les fois</h2>${[...occ].reverse().map(o => `<div class="log"><h3>${L.setsText(o.sets, u)}</h3><p class="soft">${title(o.p)}, ${dateTxt(o.date)}${o.note ? '<br>' + esc(o.note) : ''}</p></div>`).join('')}</section>`
+  <section class="sec"><h2>Toutes les fois</h2>${[...occ].reverse().map(o => `<div class="log"><h3>${L.setsText(o.sets, u)}</h3><p class="soft">${title(o.p)}, ${when(o)}${o.note ? '<br>' + esc(o.note) : ''}</p></div>`).join('')}</section>`
   : '<section class="sec"><h2>Pas encore fait</h2><p class="soft">Ton record et ta courbe apparaîtront après ta première séance avec cet exercice.</p></section>'}`;
-  if (occ.length > 1) chart($('#chart'), occ.map(o => { const b = L.bestSet(o.sets); return { d: o.date, v: u === 'kg' && r.kg ? b.kg : b.reps }; }), u === 'kg' && r.kg ? ' kg' : u === 's' ? ' s' : '');
+  if (occ.length > 1) chart($('#chart'), occ.map(o => { const b = L.bestSet(o.sets); return { d: when(o), v: u === 'kg' && r.kg ? b.kg : b.reps }; }), u === 'kg' && r.kg ? ' kg' : u === 's' ? ' s' : '');
 }
 function chart(svg, pts, u) {
   const W = svg.clientWidth, H = 210, vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), px = 28;
@@ -217,7 +246,7 @@ function chart(svg, pts, u) {
   svg.innerHTML = `<line x1="0" x2="${W}" y1="178" y2="178" stroke="#3a3a3c"/><polyline points="${pts.map((p, i) => `${x(i)},${y(p.v)}`).join(' ')}" fill="none" stroke="#FF7A00" stroke-width="3" stroke-linejoin="round"/>
   ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="5" fill="#FF7A00" stroke="#000" stroke-width="2"/>`).join('')}
   ${free.map(i => `<text class="v" x="${ax(i)}" y="${y(vs[i]) - 14}" text-anchor="${at(i)}">${fmt(vs[i])}${u}</text>`).join('')}
-  <text x="4" y="200">${dateTxt(pts[0].d)}</text><text x="${W - 4}" y="200" text-anchor="end">${dateTxt(pts.at(-1).d)}</text>`;
+  <text x="4" y="200">${pts[0].d}</text><text x="${W - 4}" y="200" text-anchor="end">${pts.at(-1).d}</text>`;
 }
 
 // ---------- Guide ----------
@@ -301,7 +330,7 @@ function route() {
   let tab = 'home'; cur = null;
   if (h.startsWith('s-') && PROG[id]) { cur = drafts[id] || blank(id); session(); }
   else if (h.startsWith('h-') && sessions.some(s => s.id === id)) { cur = edit?.id === id ? edit : (edit = toEdit(sessions.find(s => s.id === id))); session(); tab = 'suivi'; }
-  else if (h.startsWith('x-') && EX[id]) { exercise(id); tab = 'suivi'; }
+  else if (h.startsWith('x-') && (EX[id] || customs()[id])) { exercise(id); tab = 'suivi'; }
   else if (h === 'suivi') { suivi(); tab = h; }
   else if (h === 'records') { records(); tab = 'suivi'; }
   else if (h === 'guide') { guide(); tab = h; }
@@ -323,6 +352,7 @@ document.addEventListener('click', ev => {
     add() { x.sets.push({ kg: '', reps: '', ok: false }); keep(); redraw(i); },
     del() { x.sets.pop(); keep(); redraw(i); },
     note() { x.open = true; redraw(i); $(`#note-${i}`).focus(); },
+    swap() { swap(i); }, 'swap-yes'() { swapYes(i); },
     finish, store, close() { dlg.close(); },
     go() { go(b.dataset.h); },
     drop() { cur.edit ? ask('Supprimer cette séance ?', 'Elle disparaît de ton historique et de tes records.', 'Supprimer', 'drop-yes') : ask('Effacer ta saisie ?', 'Les séries de cette séance en cours seront perdues. Ton historique ne change pas.', 'Effacer', 'drop-yes'); },

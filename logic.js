@@ -1,5 +1,5 @@
 // Calculs purs (sans écran), testés par tests/logic.test.js
-import { PROG } from './data.js';
+import { PROG, LIB } from './data.js';
 
 export const CYCLE = Object.keys(PROG).filter(id => id !== 'abdos');
 
@@ -23,7 +23,7 @@ export function occurrences(sessions, k, skipId) {
   return sessions.filter(s => s.id !== skipId).sort(byDate).flatMap(s => {
     const sets = s.ex.filter(e => e.k === k).flatMap(e => e.sets);
     const note = s.ex.find(e => e.k === k && e.note)?.note || '';
-    return sets.length ? [{ id: s.id, date: s.date, p: s.p, sets, note }] : [];
+    return sets.length ? [{ id: s.id, date: s.date, est: s.est, p: s.p, sets, note }] : [];
   });
 }
 export function lastTime(sessions, k, skipId, until = '9999') {
@@ -37,9 +37,17 @@ export function record(sessions, k, skipId) {
   let r = null;
   for (const o of occurrences(sessions, k, skipId)) {
     const b = bestSet(o.sets);
-    if (beats(b, r)) r = { ...b, date: o.date, p: o.p };
+    if (beats(b, r)) r = { ...b, date: o.date, est: o.est, p: o.p };
   }
   return r;
+}
+
+// Charge proposée pour la série j : on suit la montée de la dernière fois,
+// sauf si la série d'avant a été faite avec une autre charge.
+export function hintKg(last, before, j) {
+  const kg = i => last && (last.sets[i] || last.sets.at(-1)).kg;
+  if (before === null || (last && before === kg(j - 1))) return last ? kg(j) : null;
+  return before;
 }
 
 // Règle du PDF : toutes les séries en haut de la fourchette => on ajoute 1 à 2,5 kg
@@ -72,7 +80,8 @@ export function readBackup(text) {
   const num = n => typeof n === 'number' && n >= 0 && n <= 999;
   const ok = d.sessions.every(s => s && typeof s.id === 'string' && /^[\w-]+$/.test(s.id) && PROG[s.p] &&
     /^\d{4}-\d\d-\d\d$/.test(s.date) && Array.isArray(s.ex) &&
-    s.ex.every(e => typeof e.k === 'string' && Array.isArray(e.sets) && e.sets.every(x => num(x.kg) && num(x.reps))));
+    (s.est === undefined || typeof s.est === 'boolean') && s.ex.every(e => /^[\w-]+$/.test(e.k) && (LIB[e.k] || typeof e.n === 'string') &&
+      (e.for === undefined || LIB[e.for]) && Array.isArray(e.sets) && e.sets.every(x => num(x.kg) && num(x.reps))));
   return ok ? d.sessions : null;
 }
 export function merge(mine, theirs) {
