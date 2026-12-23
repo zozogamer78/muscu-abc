@@ -37,7 +37,7 @@ export function record(sessions, k, skipId) {
   let r = null;
   for (const o of occurrences(sessions, k, skipId)) {
     const b = bestSet(o.sets);
-    if (beats(b, r)) r = { ...b, date: o.date, est: o.est, p: o.p };
+    if (beats(b, r)) r = { ...b, id: o.id, date: o.date, est: o.est, p: o.p };
   }
   return r;
 }
@@ -64,14 +64,15 @@ export function lastDone(sessions, p) {
   return sessions.filter(s => s.p === p).sort(byDate).at(-1) || null;
 }
 
-// "20 kg × 10, 10, 8 puis 25 kg × 6"
-export function setsText(sets, unit = 'kg') {
-  if (unit !== 'kg') return sets.map(s => s.reps).join(', ') + (unit === 's' ? ' s' : ' reps');
-  // montée à répétitions égales : "45, 52, 59 kg × 10"
-  if (new Set(sets.map(s => s.kg)).size > 1 && sets.every(s => s.reps === sets[0].reps)) return `${sets.map(s => fmt(s.kg)).join(', ')} kg × ${sets[0].reps}`;
-  const g = [];
-  for (const s of sets) g.at(-1)?.kg === s.kg ? g.at(-1).r.push(s.reps) : g.push({ kg: s.kg, r: [s.reps] });
-  return g.map(x => `${x.kg ? fmt(x.kg) + ' kg' : 'Sans charge'} × ${x.r.join(', ')}`).join(' puis ');
+// Séances du programme en cours (15 au total) : Map séance -> dernière fois.
+// On repart de zéro quand les 15 sont faites, ou quand la semaine A est refaite après la C.
+export function cycle(sessions) {
+  let done = new Map();
+  for (const s of sessions.filter(s => CYCLE.includes(s.p)).sort(byDate)) {
+    if (done.size === CYCLE.length || (s.p[0] === 'A' && done.has(s.p) && [...done.keys()].some(p => p[0] === 'C'))) done = new Map();
+    done.set(s.p, s);
+  }
+  return done;
 }
 
 // Contrôle d'un fichier de sauvegarde : renvoie les séances valides, ou null

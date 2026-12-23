@@ -52,10 +52,17 @@ test('nombres', () => {
   assert.equal(L.parseNum('22,5'), 22.5); assert.equal(L.parseNum(' 0 '), 0);
   for (const v of ['', 'abc', '-5', '1000', null]) assert.equal(L.parseNum(v), null);
 });
-test('texte des séries', () => {
-  assert.equal(L.setsText([{ kg: 20, reps: 10 }, { kg: 20, reps: 10 }, { kg: 22.5, reps: 8 }]), '20 kg × 10, 10 puis 22,5 kg × 8');
-  assert.equal(L.setsText([{ kg: 45, reps: 10 }, { kg: 52, reps: 10 }]), '45, 52 kg × 10');
-  assert.equal(L.setsText([{ kg: 0, reps: 45 }], 's'), '45 s');
+test('avancement : 12 sur 15, puis nouveau programme', () => {
+  const mk = (ps, d = 1) => ps.map((p, i) => S(p + d + i, `2026-12-${String(d + i).padStart(2, '0')}`, p, 'presse', [80, 10]));
+  const h = mk(L.CYCLE.slice(0, 12));
+  assert.equal(L.cycle(h).size, 12);
+  assert.deepEqual(L.CYCLE.filter(p => !L.cycle(h).has(p)), ['C-legs', 'C-upper', 'C-lower']);
+  const full = mk(L.CYCLE);
+  assert.equal(L.cycle(full).size, 15);
+  assert.deepEqual([...L.cycle([...full, ...mk(['A-push'], 20)]).keys()], ['A-push']);
+  assert.equal(L.cycle([...h, ...mk(['C-pull'], 20)]).size, 12, 'refaire une séance ne compte pas deux fois');
+  assert.equal(L.cycle([...h, ...mk(['A-push'], 20)]).size, 1, 'on peut recommencer sans finir la semaine C');
+  assert.equal(L.cycle([...h, ...mk(['abdos'], 20)]).size, 12);
 });
 test('sauvegarde : aller-retour, fusion, refus des mauvais fichiers', () => {
   const t = JSON.stringify({ app: 'muscu', sessions: H });

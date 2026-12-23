@@ -33,7 +33,7 @@ with pdfplumber.open(pdf) as d:
             done[k] = 1
             for j, im in enumerate(pair):
                 Image.open(io.BytesIO(im['stream'].rawdata)).convert('RGB').resize(
-                    (480, round(480 * im['srcsize'][1] / im['srcsize'][0]))).save(f'{out}/img/{k}-{j}.webp', quality=72)
+                    (850, round(850 * im['srcsize'][1] / im['srcsize'][0]))).save(f'{out}/img/{k}-{j}.webp', quality=72)
 assert set(done) == {e['k'] for s in prog.values() for e in s['ex']}
 lib = {k: dict(m=L[k]['m'], mus=L[k]['mus'], p=L[k]['p'], s=L[k]['s'], ex=L[k]['ex'], br=L[k]['br']) for k in done}
 info = {k.lower(): v for k, v in ns['TYPE_INFO'].items()}
