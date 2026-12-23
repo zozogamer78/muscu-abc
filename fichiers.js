@@ -5,6 +5,7 @@ const FICHIERS = [
   'style.css',
   'app.js',
   'logic.js',
+  'nuage.js',
   'data.js',
   'guide.js',
   'historique.json',

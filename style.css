@@ -63,6 +63,10 @@ img{display:block;object-fit:cover;object-position:50% 22%}
 .alert.o{background:#fff;color:#000}.alert.o span{color:#3a3a3c}
 .alert span{display:block;color:var(--soft);font-weight:400;font-size:15px}
 
+.cloud .ico{width:20px;vertical-align:-5px;margin-right:6px}.cloud.ko{box-shadow:inset 0 0 0 2px #ff7a70}.cloud button{width:100%;margin-top:12px}
+.how{padding-left:22px;margin:16px 0 0;display:grid;gap:12px}.how li::marker{font-weight:800;color:var(--o)}
+.sec.tight{padding-top:6px}
+
 /* Séance */
 .hero .ph{height:calc(var(--top) + 236px);view-transition-name:none}
 .hero{view-transition-name:hero;background:#000}

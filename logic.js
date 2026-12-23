@@ -76,16 +76,17 @@ export function cycle(sessions) {
 }
 
 // Contrôle d'un fichier de sauvegarde : renvoie les séances valides, ou null
-export function readBackup(text) {
+export function readBackup(text, part = 'sessions') {
   let d;
   try { d = JSON.parse(text); } catch { return null; }
-  if (d?.app !== 'muscu' || !Array.isArray(d.sessions)) return null;
+  const list = d?.[part] ?? (part === 'trash' ? [] : null);
+  if (d?.app !== 'muscu' || !Array.isArray(list)) return null;
   const num = n => typeof n === 'number' && n >= 0 && n <= 999;
-  const ok = d.sessions.every(s => s && typeof s.id === 'string' && /^[\w-]+$/.test(s.id) && PROG[s.p] &&
+  const ok = list.every(s => s && typeof s.id === 'string' && /^[\w-]+$/.test(s.id) && PROG[s.p] &&
     /^\d{4}-\d\d-\d\d$/.test(s.date) && Array.isArray(s.ex) &&
     (s.est === undefined || typeof s.est === 'boolean') && s.ex.every(e => /^[\w-]+$/.test(e.k) && (LIB[e.k] || typeof e.n === 'string') &&
       (e.for === undefined || LIB[e.for]) && Array.isArray(e.sets) && e.sets.every(x => num(x.kg) && num(x.reps))));
-  return ok ? d.sessions : null;
+  return ok ? list : null;
 }
 // Historique chiffré : AES-GCM, clé tirée du code (PBKDF2)
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));

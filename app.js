@@ -1,5 +1,6 @@
 import { LIB, PROG, INFO, SHAPES, BASE } from './data.js';
 import * as L from './logic.js';
+import * as N from './nuage.js';
 import { TIPS, SAFETY, MACROS, FOOD, MEALS, FAT } from './guide.js';
 
 const ico = d => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -27,6 +28,7 @@ const get = k => base.then(db => new Promise(ok => {
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 function save(k, v) {
   put(k, v);
+  if (k === 'muscu.sessions' || k === 'muscu.trash') soon();
   try { localStorage.setItem(k, JSON.stringify(v)); return true; }
   catch { toast("Impossible d'enregistrer : la mémoire du téléphone est pleine ou bloquée."); return false; }
 }
@@ -34,19 +36,85 @@ let sessions = load('muscu.sessions', []);
 let drafts = load('muscu.drafts', {});     // séances en cours, une par séance du programme
 let trash = load('muscu.trash', []);       // séances supprimées, toujours récupérables
 let backup = load('muscu.backup', { n: 0 });
+let cloud = load('muscu.nuage', {});       // sauvegarde en ligne : clé, date et état
 let edit = null, cur = null, filter = '', muscle = '';
 let at = null, just = null;   // affiche montrée à l'accueil, séance qui vient d'être finie
-async function recover() {
-  const [s, d, c, b] = await Promise.all(['sessions', 'drafts', 'trash', 'backup'].map(k => get('muscu.' + k)));
-  const known = new Set(sessions.map(x => x.id));
-  trash = L.merge(trash, c || []).filter(x => !known.has(x.id));
-  const dead = new Set(trash.map(x => x.id)), lost = (s || []).filter(x => !known.has(x.id) && !dead.has(x.id));
-  sessions = L.merge(sessions, lost);
-  if (d && localStorage.getItem('muscu.drafts') === null) drafts = d;
-  if (b && localStorage.getItem('muscu.backup') === null) backup = b;
-  save('muscu.sessions', sessions); save('muscu.drafts', drafts); save('muscu.trash', trash); save('muscu.backup', backup);
-  if (lost.length && !cur) route();
+// Ajoute ce qui manque ici (autre mémoire du téléphone ou copie en ligne) ; renvoie vrai si des séances sont revenues
+function absorb(other) {
+  const all = N.join({ sessions, trash }, other), more = all.sessions.length > sessions.length;
+  const changed = more || all.trash.length !== trash.length;
+  ({ sessions, trash } = all);
+  if (changed) { save('muscu.sessions', sessions); save('muscu.trash', trash); }
+  if (more && !cur) { at = null; route(); }
+  return more;
 }
+async function recover() {
+  const [s, d, c, b, n] = await Promise.all(['sessions', 'drafts', 'trash', 'backup', 'nuage'].map(k => get('muscu.' + k)));
+  const lost = k => localStorage.getItem(k) === null;
+  if (d && lost('muscu.drafts')) drafts = d;
+  if (b && lost('muscu.backup')) backup = b;
+  if (n && lost('muscu.nuage')) cloud = n;
+  absorb({ sessions: s || [], trash: c || [] });
+  save('muscu.sessions', sessions); save('muscu.drafts', drafts); save('muscu.trash', trash); save('muscu.backup', backup); save('muscu.nuage', cloud);
+}
+
+// ---------- Sauvegarde en ligne ----------
+const CLOUD_ERR = {
+  reseau: "En attente d'internet. La copie partira toute seule.",
+  cle: 'Ta clé GitHub ne marche plus. Crée-en une nouvelle.',
+  acces: "Ta clé n'ouvre pas le dossier muscu-sauvegarde. Refais-la en choisissant ce dossier.",
+  fichier: "La copie en ligne est illisible. Rien n'a été écrasé : préviens Claude.",
+  github: 'GitHub ne répond pas. Nouvel essai au prochain lancement.',
+};
+let busy = false, again = false, ct = 0;
+const soon = () => { if (cloud.key) { clearTimeout(ct); ct = setTimeout(cloudSync, 400); } };
+async function cloudSync() {
+  if (!cloud.key) return;
+  if (busy) { again = true; return; }
+  busy = true;
+  const key = cloud.key;
+  let got = null, err = null;
+  try { got = await N.sync(key, { sessions, trash }); } catch (e) { err = e.kind || 'github'; }
+  busy = false;
+  if (cloud.key !== key) return;   // arrêtée ou changée entre-temps
+  if (got) absorb(got);
+  cloud = got ? { key, at: Date.now(), n: sessions.length } : { ...cloud, err };
+  save('muscu.nuage', cloud); paintCloud();
+  if (again) { again = false; soon(); }
+}
+const cloudAt = () => new Date(cloud.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const bad = () => cloud.err && cloud.err !== 'reseau';
+function cloudBox() {
+  if (!cloud.key) return `<button class="alert o" data-a="cloud">Activer la sauvegarde en ligne<span>Une copie part toute seule après chaque séance. À régler une seule fois.</span></button>`;
+  return `<div class="alert cloud ${bad() ? 'ko' : ''}">${bad() ? 'Sauvegarde en ligne arrêtée' : `${CHECK}Sauvegarde en ligne active`}<span>${cloud.err ? CLOUD_ERR[cloud.err] + ' ' : ''}${cloud.at ? `Dernière copie : ${cloudAt()}, ${cloud.n} séances.` : ''}</span>${bad() ? '<button data-a="cloud">Mettre une nouvelle clé</button>' : ''}</div>`;
+}
+function paintCloud() { const el = $('#cloud'); if (el) el.innerHTML = el.dataset.home && cloud.key && !bad() ? '' : cloudBox(); }
+function askCloud() {
+  dlg.innerHTML = `<h2 class="big">Sauvegarde en ligne</h2><p class="soft">Tes séances seront copiées dans ton dossier privé GitHub. Il te faut une clé, à créer une seule fois.</p>
+    <ol class="how"><li><a class="go" href="${N.KEY_PAGE}" target="_blank" rel="noopener noreferrer">Créer ma clé sur GitHub</a></li>
+    <li>Dans <b>Repository access</b>, choisis <b>Only select repositories</b>, puis <b>muscu-sauvegarde</b>.</li>
+    <li>Tout en bas, appuie sur <b>Generate token</b>, puis copie la clé.</li>
+    <li>Reviens ici et colle-la. Ne l'envoie à personne, même pas à Claude.</li></ol>
+    <form id="cloud-f"><label for="cloud-k">Ta clé</label><input class="field" id="cloud-k" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="github_pat_…">
+    <p id="cloud-e" class="err" role="alert"></p>
+    <div class="btns"><button class="go" id="cloud-go">Activer</button><button type="button" data-a="close">Plus tard</button></div></form>`;
+  dlg.showModal();
+}
+async function cloudOn() {
+  const key = $('#cloud-k').value.trim(), b = $('#cloud-go'), no = t => { const e = $('#cloud-e'); if (e) { e.textContent = t; b.disabled = false; b.textContent = 'Activer'; } };
+  if (!N.validKey(key)) return no(key.startsWith('ghp_') ? 'Cette clé ouvre tout ton compte. Crée plutôt celle du bouton orange.' : 'La clé doit commencer par github_pat_.');
+  b.disabled = true; b.textContent = 'Vérification…';
+  let got;
+  try { got = await N.sync(key, { sessions, trash }, { force: true }); }   // écrit vraiment, pour vérifier la clé
+  catch (e) { return no(e.kind === 'reseau' ? 'Connecte-toi à internet, puis réessaie.' : e.kind === 'cle' ? 'GitHub refuse cette clé. Copie-la en entier.' : CLOUD_ERR[e.kind] || CLOUD_ERR.github); }
+  cloud = { key }; absorb(got);
+  cloud = { key, at: Date.now(), n: sessions.length }; save('muscu.nuage', cloud);
+  if (dlg.open) dlg.close();
+  if (!cur) route();
+  toast(`Sauvegarde activée : ${sessions.length} séances en ligne.`);
+}
+addEventListener('online', soon);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && cloud.err) soon(); });
 
 // ---------- Textes ----------
 const CHECK = ico('M5 12.5l5 5L19 7'), PLUS = ico('M12 5v14M5 12h14'), MINUS = ico('M5 12h14');
@@ -110,14 +178,15 @@ function poster(p, st, done) {
 function home() {
   const next = L.nextSession(sessions), done = L.cycle(sessions), all = [...L.CYCLE, 'abdos'];
   at ??= Object.values(drafts).sort(L.byDate).at(-1)?.p || next;
-  const [big, small] = progress(done), old = sessions.length - backup.n;
+  const [big, small] = progress(done);
   const btn = p => { const st = state(p, done, next); return `<button class="${st} ${p === just ? 'just' : ''}" data-a="see" data-p="${p}" aria-label="${title(p)}, ${{ draft: 'en cours', next: 'prochaine séance', done: 'faite', todo: 'à faire' }[st]}">${p === 'abdos' ? 'Circuit abdos' : st === 'done' ? CHECK : st === 'todo' ? '' : ico('M8 5l11 7-11 7z')}</button>`; };
   app.innerHTML = `<h1 class="sr">Mes séances</h1>
   <div id="deck">${all.map(p => poster(p, p === 'abdos' && !drafts[p] ? 'todo' : state(p, done, next), done)).join('')}</div>
   ${sessions.length ? '' : CODE_CARD}
   <section class="sec"><h2 class="big">${big}</h2><p class="soft">${small}</p>
     <div class="map"><span></span>${DAYS.map(d => `<span>${NAME[d]}</span>`).join('')}${['A', 'B', 'C'].map(w => `<strong>${w}</strong>${DAYS.map(d => btn(`${w}-${d}`)).join('')}`).join('')}<span></span>${btn('abdos')}</div></section>
-  ${old >= 5 ? `<a class="alert" href="#suivi">Garde une copie de ton historique<span>${old} séances ne sont que dans ce téléphone. C'est dans Suivi, tout en bas.</span></a>` : ''}`;
+  <div id="cloud" data-home="1"></div>`;
+  paintCloud();
   just = null;
   const deck = $('#deck');
   see(at, 'instant'); follow();
@@ -364,8 +433,8 @@ function suivi() {
       <button data-a="go" data-h="h-${s.id}">${s.est ? 'Corriger la date ou les charges' : 'Modifier cette séance'}</button></div></details>`;
   }).join('');
   app.innerHTML = head(0) + (rows || `${CODE_CARD}<section class="sec"><h2>Ou commence maintenant</h2><p class="soft">Ouvre une séance, valide tes séries, puis termine-la : elle apparaîtra ici. Pour une ancienne séance, fais pareil et change la date au moment d'enregistrer.</p></section>`) +
-  `<section class="sec"><h2>Rien ne se perd</h2><p class="soft">Tu peux fermer l'appli ou éteindre ton téléphone : tout reste. Seule la suppression de l'appli efface l'historique, alors garde une copie dans Fichiers.${backup.date ? ` Dernière copie : ${dateTxt(backup.date)}.` : ''}</p>
-  <div class="btns"><button data-a="export">Garder une copie</button><button data-a="import">Remettre une copie</button><button data-a="code">Retrouver mes notes avec mon code</button></div></section>
+  `<section class="sec"><h2>Rien ne se perd</h2><p class="soft">Tu peux fermer l'appli ou éteindre ton téléphone : tout reste. ${cloud.key ? "La copie en ligne le garde même si tu perds ton téléphone." : "Sans sauvegarde en ligne, supprimer l'appli efface l'historique."}${backup.date ? ` Dernier fichier créé : ${dateTxt(backup.date)}.` : ''}</p></section><div id="cloud">${cloudBox()}</div>
+  <section class="sec tight"><div class="btns"><button data-a="export">Garder une copie en fichier</button><button data-a="import">Remettre un fichier</button><button data-a="code">Retrouver mes notes avec mon code</button>${cloud.key ? '<button class="danger" data-a="cloud-off">Arrêter la sauvegarde en ligne</button>' : ''}</div></section>
   ${trash.length ? `<details class="box"><summary>Séances supprimées (${trash.length})</summary><div>${trash.map(s => `<div class="back-up"><span><b>${title(s.p)}</b><br><span class="soft">${when(s)}</span></span><button data-a="restore" data-id="${s.id}">Remettre</button></div>`).join('')}</div></details>` : ''}`;
 }
 const recTxt = (k, r) => info(k).unit === 'kg' && r.kg ? `${fmt(r.kg)} kg × ${r.reps}` : `${r.reps} ${info(k).unit === 's' ? 's' : 'reps'}`;
@@ -503,7 +572,7 @@ async function unlock() {
   sessions = m; revive(); at = null; backup = { ...backup, n: Math.max(backup.n, inc.length) }; save('muscu.backup', backup);
   dlg.close(); route(); toast(`${inc.length} séances retrouvées.`);
 }
-document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'code-f') unlock(); });
+document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'code-f') unlock(); if (ev.target.id === 'cloud-f') cloudOn(); });
 
 // ---------- Navigation et boutons ----------
 let tt;
@@ -559,6 +628,8 @@ document.addEventListener('click', ev => {
     del() { x.sets.splice(+b.dataset.j, 1); x.at = null; keep(); redraw(i); },
     swap() { swap(i); }, 'swap-yes'() { swapYes(i); },
     to() { slide(i); }, code: askCode, back() { history.length > 1 ? history.back() : go('records'); },
+    cloud: askCloud, 'cloud-off'() { ask('Arrêter la sauvegarde en ligne ?', 'Les copies déjà en ligne restent. Les prochaines séances ne seront plus copiées.', 'Arrêter', 'cloud-no'); },
+    'cloud-no'() { cloud = {}; save('muscu.nuage', cloud); dlg.close(); suivi(); },
     finish, store, close() { dlg.close(); },
     go() { go(b.dataset.h); },
     drop() { cur.edit ? ask('Supprimer cette séance ?', 'Tu pourras la remettre depuis Suivi, tout en bas.', 'Supprimer', 'drop-yes') : ask('Effacer ta saisie ?', 'Les séries de cette séance en cours seront perdues. Ton historique ne change pas.', 'Effacer', 'drop-yes'); },
