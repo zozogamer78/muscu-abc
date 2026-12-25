@@ -1,7 +1,7 @@
 // Garde toute l'appli dans le téléphone pour qu'elle marche sans réseau.
 // À chaque modification de l'appli : augmenter VERSION.
 importScripts('fichiers.js');
-const VERSION = 'muscu-6';
+const VERSION = 'muscu-7';
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

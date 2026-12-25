@@ -236,12 +236,9 @@ const plan = i => {
 const unit = i => info(cur.ex[i].k).unit;
 const past = i => L.lastTime(sessions, plan(i).k, cur.id, cur.date);
 // Valeurs proposées d'après la dernière fois
-function hint(i, j) {
-  const l = past(i), before = j ? L.parseNum(cur.ex[i].sets[j - 1].kg) : null;
-  const o = l && (l.sets[j] || l.sets.at(-1));
-  const kg = before === null && j ? L.parseNum(hint(i, j - 1).kg) : L.hintKg(l, before, j);
-  const up = before === null && j ? L.hintKg(l, kg, j) : kg;
-  return { kg: up === null ? '' : fmt(up), reps: o ? String(o.reps) : '' };
+function hint(i, j) {   // chaque série ne dépend que d'elle-même : modifier l'une ne touche jamais les autres
+  const s = L.proposed(past(i), j);
+  return s ? { kg: fmt(s.kg), reps: String(s.reps) } : { kg: '', reps: '' };
 }
 const good = (i, s) => (unit(i) !== 'kg' || L.parseNum(s.kg) !== null) && Number.isInteger(L.parseNum(s.reps)) && L.parseNum(s.reps) > 0;
 // Série affichée en grand : celle choisie, sinon la première pas encore validée
@@ -624,8 +621,8 @@ document.addEventListener('click', ev => {
     restore() { const s = trash.find(s => s.id === b.dataset.id); sessions = L.merge(sessions, [s]); save('muscu.sessions', sessions); revive(); at = null; suivi(); toast(`${title(s.p)} est de retour.`); },
     pick() { const j = +b.dataset.j; x.at = active(x) === j && x.at != null ? null : j; redraw(i); },
     tick() { tick(i, +b.dataset.j); },
-    add() { x.sets.push({ kg: '', reps: '', ok: false }); x.at = null; keep(); redraw(i); },
-    del() { x.sets.splice(+b.dataset.j, 1); x.at = null; keep(); redraw(i); },
+    add() { const n = x.sets.length - 1; x.sets.push({ kg: shown(i, n, 'kg'), reps: shown(i, n, 'reps'), ok: false }); x.at = null; keep(); redraw(i); },
+    del() { x.sets.forEach((s, n) => Object.assign(s, { kg: shown(i, n, 'kg'), reps: shown(i, n, 'reps') })); x.sets.splice(+b.dataset.j, 1); x.at = null; keep(); redraw(i); },
     swap() { swap(i); }, 'swap-yes'() { swapYes(i); },
     to() { slide(i); }, code: askCode, back() { history.length > 1 ? history.back() : go('records'); },
     cloud: askCloud, 'cloud-off'() { ask('Arrêter la sauvegarde en ligne ?', 'Les copies déjà en ligne restent. Les prochaines séances ne seront plus copiées.', 'Arrêter', 'cloud-no'); },

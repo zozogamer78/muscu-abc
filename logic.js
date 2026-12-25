@@ -42,13 +42,8 @@ export function record(sessions, k, skipId) {
   return r;
 }
 
-// Charge proposée pour la série j : on suit la montée de la dernière fois,
-// sauf si la série d'avant a été faite avec une autre charge.
-export function hintKg(last, before, j) {
-  const kg = i => last && (last.sets[i] || last.sets.at(-1)).kg;
-  if (before === null || (last && before === kg(j - 1))) return last ? kg(j) : null;
-  return before;
-}
+// Valeurs proposées pour la série j : la même série la dernière fois (ou la dernière série s'il y en avait moins)
+export const proposed = (last, j) => (last && (last.sets[j] || last.sets.at(-1))) || null;
 
 // Règle du PDF : toutes les séries en haut de la fourchette => on ajoute 1 à 2,5 kg
 export function shouldIncrease(last, reps) {
